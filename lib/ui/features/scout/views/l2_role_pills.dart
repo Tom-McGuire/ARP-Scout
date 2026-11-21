@@ -19,14 +19,33 @@ class L2RolePills extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (record.isStpRootBridge) _pill('👑 STP ROOT', stpRootColor),
-        if (record.isIgmpQuerier) _pill('📡 IGMP QUERIER', igmpQuerierColor),
+        if (record.isStpRootBridge)
+          _pill(
+            '👑 STP ROOT',
+            stpRootColor,
+            tooltip: record.stpRootPriority != null
+                ? 'STP Root Bridge (Priority ${record.stpRootPriority})'
+                : 'STP Root Bridge',
+          ),
+        if (record.isIgmpQuerier)
+          _pill(
+            '📡 IGMP QUERIER',
+            igmpQuerierColor,
+            tooltip: _igmpTooltip(record),
+          ),
       ],
     );
   }
 
-  Widget _pill(String label, Color color) {
-    return Padding(
+  static String _igmpTooltip(ArpHostRecord record) {
+    final version = record.igmpQuerierVersion ?? 'Active IGMP Querier';
+    final seen = record.lastQuerierSeen;
+    if (seen == null) return 'IGMP Querier ($version)';
+    return 'IGMP Querier ($version) • Last seen ${seen.toLocal()}';
+  }
+
+  Widget _pill(String label, Color color, {String? tooltip}) {
+    final badge = Padding(
       padding: const EdgeInsets.only(left: 4),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
@@ -45,6 +64,8 @@ class L2RolePills extends StatelessWidget {
         ),
       ),
     );
+    if (tooltip == null) return badge;
+    return Tooltip(message: tooltip, child: badge);
   }
 }
 

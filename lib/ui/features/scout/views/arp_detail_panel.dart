@@ -264,7 +264,7 @@ class _ArpDetailPanelState extends State<ArpDetailPanel>
                       '👑 STP Root Bridge — priority ${record.stpRootPriority ?? 'unknown'}',
                       style: TextStyle(fontSize: 12, color: stpRootColor),
                     ),
-                  if (record.isIgmpQuerier)
+                  if (record.isIgmpQuerier) ...[
                     Text(
                       '📡 Active IGMP Querier — ${record.igmpQuerierVersion ?? 'version unknown'}',
                       style: TextStyle(
@@ -272,6 +272,18 @@ class _ArpDetailPanelState extends State<ArpDetailPanel>
                         color: igmpQuerierColor,
                       ),
                     ),
+                    if (record.lastQuerierSeen != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(
+                          'Last Querier Seen: ${_timeFormatter.format(record.lastQuerierSeen!.toLocal())}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:network_suite_shared/network_suite_shared.dart';
 import '../../../domain/models/arp_host_record.dart';
 import '../../../domain/models/host_status.dart';
 import '../oui/oui_lookup_service.dart';
@@ -18,20 +19,10 @@ class IcmpProbeResult {
   final int? ttl;
 }
 
-class ParsedArpEntry {
-  const ParsedArpEntry({
-    required this.ipAddress,
-    required this.macAddress,
-    required this.arpType,
-    required this.interfaceIp,
-    required this.rawLine,
-  });
+typedef ParsedArpEntry = ArpCacheEntry;
 
-  final String ipAddress;
-  final String macAddress;
-  final String arpType;
-  final String interfaceIp;
-  final String rawLine;
+extension ArpCacheEntryCompat on ArpCacheEntry {
+  String get interfaceIp => interfaceName;
 }
 
 class SubnetScannerService {
@@ -212,166 +203,16 @@ class SubnetScannerService {
     return const [];
   }
 
-  /// Parses cross-platform `arp -a` / `arp -an` / `ip neigh` output into structured L2 entries.
+  /// Parses cross-platform `arp -a` / `arp -an` / `ip neigh` output into structured L2 entries
+  /// using [ArpCacheParser] from `network_suite_shared`.
   static List<ParsedArpEntry> parseArpTableOutput(String rawOutput) {
-    final entries = <ParsedArpEntry>[];
-    var currentInterface = 'System ARP';
-
-    final lines = rawOutput.split(RegExp(r'\r?\n'));
-    // Windows Interface header (locale-independent via `--- 0x...` or `Interface:`):
-    // e.g. "Interface: 192.168.1.25 --- 0xe" or "Schnittstelle: 192.168.1.25 --- 0xe"
-    final winIfaceRegex = RegExp(
-      r'(?:Interface:\s*(\d{1,3}(?:\.\d{1,3}){3})|(\d{1,3}(?:\.\d{1,3}){3})\s+---\s+0x[0-9a-fA-F]+)',
-      caseSensitive: false,
-    );
-    // Windows ARP entry: 192.168.1.1   00-1b-54-11-22-33   dynamic
-    final winEntryRegex = RegExp(
-      r'^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})\s+(\S+)',
-    );
-    // Unix/macOS `arp -an` entry: ? (192.168.1.1) at 00:1b:54:11:22:33 [ether] on en0
-    final unixArpRegex = RegExp(
-      r'\((\d{1,3}(?:\.\d{1,3}){3})\)\s+at\s+([0-9a-fA-F]{1,2}(?::[0-9a-fA-F]{1,2}){5})\s+.*?on\s+(\S+)',
-      caseSensitive: false,
-    );
-    // Linux `ip neigh` entry: 192.168.1.1 dev eth0 lladdr 00:1b:54:11:22:33 REACHABLE
-    final ipNeighRegex = RegExp(
-      r'^(\d{1,3}(?:\.\d{1,3}){3})\s+(?:dev\s+(\S+)\s+)?lladdr\s+([0-9a-fA-F]{2}(?::[0-9a-fA-F]{2}){5})\s+(\S+)',
-      caseSensitive: false,
-    );
-
-    for (final line in lines) {
-      final trimmed = line.trim();
-      if (trimmed.isEmpty) continue;
-
-      final ifaceMatch = winIfaceRegex.firstMatch(trimmed);
-      if (ifaceMatch != null) {
-        final candidateIp = ifaceMatch.group(1) ?? ifaceMatch.group(2);
-        if (candidateIp != null && ArpHostRecord.isValidIpv4(candidateIp)) {
-          currentInterface = candidateIp;
-          continue;
-        }
-      }
-
-      final winMatch = winEntryRegex.firstMatch(line);
-      if (winMatch != null) {
-        final ip = winMatch.group(1)!;
-        final mac = ArpHostRecord.normalizeMac(winMatch.group(2)!);
-        final rawType = winMatch.group(3)!.toLowerCase();
-        final type = _normalizeArpType(rawType);
-        if (ArpHostRecord.isValidIpv4(ip) &&
-            !_isIgnoredBroadcastOrMulticast(ip, mac)) {
-          entries.add(
-            ParsedArpEntry(
-              ipAddress: ip,
-              macAddress: mac,
-              arpType: type,
-              interfaceIp: currentInterface,
-              rawLine: trimmed,
-            ),
-          );
-        }
-        continue;
-      }
-
-      final unixMatch = unixArpRegex.firstMatch(line);
-      if (unixMatch != null) {
-        final ip = unixMatch.group(1)!;
-        final mac = _normalizeVariableHexMac(unixMatch.group(2)!);
-        final dev = unixMatch.group(3)!;
-        if (ArpHostRecord.isValidIpv4(ip) &&
-            !_isIgnoredBroadcastOrMulticast(ip, mac)) {
-          entries.add(
-            ParsedArpEntry(
-              ipAddress: ip,
-              macAddress: mac,
-              arpType: line.contains('permanent') ? 'static' : 'dynamic',
-              interfaceIp: dev,
-              rawLine: trimmed,
-            ),
-          );
-        }
-        continue;
-      }
-
-      final neighMatch = ipNeighRegex.firstMatch(line);
-      if (neighMatch != null) {
-        final ip = neighMatch.group(1)!;
-        final dev = neighMatch.group(2) ?? currentInterface;
-        final mac = ArpHostRecord.normalizeMac(neighMatch.group(3)!);
-        final state = neighMatch.group(4)!.toLowerCase();
-        if (ArpHostRecord.isValidIpv4(ip) &&
-            !_isIgnoredBroadcastOrMulticast(ip, mac)) {
-          entries.add(
-            ParsedArpEntry(
-              ipAddress: ip,
-              macAddress: mac,
-              arpType: state,
-              interfaceIp: dev,
-              rawLine: trimmed,
-            ),
-          );
-        }
-      }
-    }
-
-    return entries;
+    return ArpCacheParser.parse(rawOutput);
   }
 
-  static String _normalizeArpType(String rawType) {
-    if (rawType.contains('dyn')) return 'dynamic';
-    if (rawType.contains('stat') || rawType.contains('perm')) return 'static';
-    return rawType;
-  }
-
-  static String _normalizeVariableHexMac(String raw) {
-    final parts = raw.split(RegExp(r'[:-]'));
-    if (parts.length != 6) return ArpHostRecord.normalizeMac(raw);
-    return parts
-        .map((p) => p.padLeft(2, '0').toUpperCase())
-        .join(':');
-  }
-
-  static bool _isIgnoredBroadcastOrMulticast(String ip, String mac) {
-    if (mac == 'FF:FF:FF:FF:FF:FF' || mac == '00:00:00:00:00:00') {
-      return true;
-    }
-    if (mac.startsWith('01:00:5E')) {
-      return true;
-    }
-    final octets = ip.split('.');
-    if (octets.length != 4) return true;
-    final first = int.tryParse(octets[0]) ?? 0;
-    final last = int.tryParse(octets[3]) ?? 0;
-    // Ignore multicast (224.0.0.0 - 239.255.255.255), loopback (127.x), and .255 broadcast
-    if (first >= 224 || first == 127 || last == 255 || last == 0) {
-      return true;
-    }
-    return false;
-  }
-
-  /// Reads the local operating system ARP table (`arp -a` on Windows, `ip neigh` / `arp -an` on Linux/macOS).
-  Future<List<ParsedArpEntry>> readSystemArpCache() async {
-    if (Platform.isLinux) {
-      try {
-        final ipNeighResult = await Process.run('ip', const ['neigh', 'show']);
-        if (ipNeighResult.exitCode == 0) {
-          final parsed = parseArpTableOutput(ipNeighResult.stdout.toString());
-          if (parsed.isNotEmpty) return parsed;
-        }
-      } catch (_) {}
-    }
-
-    try {
-      final arpBin = _resolveSystemBinary('arp');
-      final result = await Process.run(
-        arpBin,
-        Platform.isWindows ? const ['-a'] : const ['-an'],
-      );
-      if (result.exitCode == 0) {
-        return parseArpTableOutput(result.stdout.toString());
-      }
-    } catch (_) {}
-    return const [];
+  /// Reads the local operating system ARP table (`arp -a` on Windows, `ip neigh` / `arp -an` on Linux/macOS)
+  /// using [ArpCacheParser] from `network_suite_shared`.
+  Future<List<ParsedArpEntry>> readSystemArpCache() {
+    return ArpCacheParser().readSystemArpCache();
   }
 
   /// Executes a single fast ICMP echo probe to trigger kernel ARP resolution and measure RTT/TTL.

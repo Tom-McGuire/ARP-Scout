@@ -167,27 +167,47 @@ class ArpScoutViewModel extends ChangeNotifier {
   }
 
   List<ArpHostRecord> _applyRoles(List<ArpHostRecord> hosts) {
-    if (_roles.isEmpty && _openWebPortsByIp.isEmpty) return hosts;
+    final sharedQueriersByMac = <String, SharedDevice>{};
+    if (SharedDeviceDatabase.instance.isInitialized) {
+      try {
+        for (final d in SharedDeviceDatabase.instance.getAllDevices(
+          onlyIgmpQueriers: true,
+        )) {
+          sharedQueriersByMac[ArpHostRecord.normalizeMac(d.macAddress)] = d;
+        }
+      } catch (_) {}
+    }
+
+    if (_roles.isEmpty &&
+        _openWebPortsByIp.isEmpty &&
+        sharedQueriersByMac.isEmpty) {
+      return hosts;
+    }
     final rootMac = _roles.stpRootMac == null
         ? null
         : ArpHostRecord.normalizeMac(_roles.stpRootMac!);
     return [
       for (final h in hosts)
-        h.copyWith(
-          isStpRootBridge:
-              rootMac != null &&
-              ArpHostRecord.normalizeMac(h.macAddress) == rootMac,
-          stpRootPriority:
-              (rootMac != null &&
-                  ArpHostRecord.normalizeMac(h.macAddress) == rootMac)
-              ? _roles.stpRootPriority
-              : null,
-          isIgmpQuerier: h.ipAddress == _roles.igmpQuerierIp,
-          igmpQuerierVersion: h.ipAddress == _roles.igmpQuerierIp
-              ? _roles.igmpQuerierVersion
-              : null,
-          openWebPorts: _openWebPortsByIp[h.ipAddress] ?? const [],
-        ),
+        () {
+          final normMac = ArpHostRecord.normalizeMac(h.macAddress);
+          final isStp = rootMac != null && normMac == rootMac;
+          final sharedQuerier = sharedQueriersByMac[normMac];
+          final isSniffedQuerier = h.ipAddress == _roles.igmpQuerierIp;
+          final isQuerier = isSniffedQuerier || sharedQuerier != null;
+          return h.copyWith(
+            isStpRootBridge: isStp,
+            stpRootPriority: isStp ? _roles.stpRootPriority : null,
+            isIgmpQuerier: isQuerier,
+            igmpQuerierVersion: isSniffedQuerier
+                ? (_roles.igmpQuerierVersion ??
+                    sharedQuerier?.igmpQuerierVersion)
+                : sharedQuerier?.igmpQuerierVersion,
+            lastQuerierSeen: isQuerier
+                ? (sharedQuerier?.lastQuerierSeen ?? h.lastQuerierSeen)
+                : null,
+            openWebPorts: _openWebPortsByIp[h.ipAddress] ?? const [],
+          );
+        }(),
     ];
   }
 

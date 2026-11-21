@@ -31,6 +31,7 @@ class ArpHostRecord {
     this.stpRootPriority,
     this.isIgmpQuerier = false,
     this.igmpQuerierVersion,
+    this.lastQuerierSeen,
     this.openWebPorts = const [],
   });
 
@@ -61,6 +62,7 @@ class ArpHostRecord {
   final int? stpRootPriority;
   final bool isIgmpQuerier;
   final String? igmpQuerierVersion; // "IGMPv2" / "IGMPv3"
+  final DateTime? lastQuerierSeen;
 
   /// Probed open HTTP/HTTPS web UI ports (transient; not persisted to SQLite).
   final List<OpenWebPort> openWebPorts;
@@ -222,6 +224,7 @@ class ArpHostRecord {
     int? stpRootPriority,
     bool? isIgmpQuerier,
     String? igmpQuerierVersion,
+    DateTime? lastQuerierSeen,
     List<OpenWebPort>? openWebPorts,
   }) {
     return ArpHostRecord(
@@ -250,6 +253,7 @@ class ArpHostRecord {
       stpRootPriority: stpRootPriority ?? this.stpRootPriority,
       isIgmpQuerier: isIgmpQuerier ?? this.isIgmpQuerier,
       igmpQuerierVersion: igmpQuerierVersion ?? this.igmpQuerierVersion,
+      lastQuerierSeen: lastQuerierSeen ?? this.lastQuerierSeen,
       openWebPorts: openWebPorts ?? this.openWebPorts,
     );
   }
