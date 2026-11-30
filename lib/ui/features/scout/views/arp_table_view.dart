@@ -12,6 +12,7 @@ import '../../../../data/services/ipc/inter_app_launcher.dart';
 import '../../../../domain/models/arp_host_record.dart';
 import '../../../../domain/models/host_status.dart';
 import 'l2_role_pills.dart';
+import 'mdns_service_pills.dart';
 import 'web_port_pills.dart';
 import '../view_models/arp_scout_view_model.dart';
 
@@ -235,7 +236,7 @@ class _ArpTableViewState extends State<ArpTableView> {
                 OutlinedButton.icon(
                   icon: const Icon(Icons.auto_awesome, size: 16),
                   label: const Text('Load Demo Subnet (with Conflicts)'),
-                  onPressed: () => vm.loadDemoTopology(),
+                  onPressed: () => vm.startDemoWalkthrough(),
                 ),
               ],
             ),
@@ -446,7 +447,8 @@ class _ArpTableViewState extends State<ArpTableView> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  L2RolePills(record: record),
+                  if (record.isStpRootBridge || record.isIgmpQuerier)
+                    Flexible(child: L2RolePills(record: record)),
                 ],
               ),
             ),
@@ -562,6 +564,10 @@ class _ArpTableViewState extends State<ArpTableView> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (record.mdnsServices.isNotEmpty) ...[
+                    const SizedBox(width: 6),
+                    MdnsServicePills(record: record),
+                  ],
                   if (record.openWebPorts.isNotEmpty) ...[
                     const SizedBox(width: 6),
                     WebPortPills(

@@ -4,6 +4,7 @@ import '../../../domain/models/arp_filter.dart';
 import '../../../domain/models/arp_host_record.dart';
 import '../../../domain/models/host_status.dart';
 import '../oui/oui_lookup_service.dart';
+import '../scanner/mdns_enrichment_service.dart';
 
 class ArpDatabaseService {
   ArpDatabaseService({
@@ -45,7 +46,8 @@ class ArpDatabaseService {
         conflicting_macs TEXT NOT NULL DEFAULT '[]',
         associated_ips TEXT NOT NULL DEFAULT '[]',
         notes TEXT NOT NULL DEFAULT '',
-        raw_arp_line TEXT NOT NULL DEFAULT ''
+        raw_arp_line TEXT NOT NULL DEFAULT '',
+        mdns_services TEXT NOT NULL DEFAULT '[]'
       );
 
       CREATE INDEX IF NOT EXISTS idx_arp_ip_num ON arp_hosts(ip_numeric);
@@ -56,6 +58,16 @@ class ArpDatabaseService {
       CREATE INDEX IF NOT EXISTS idx_arp_last_seen ON arp_hosts(last_seen_ms);
       CREATE INDEX IF NOT EXISTS idx_arp_custom_name ON arp_hosts(custom_name);
     ''');
+
+    final columns = _db
+        .select('PRAGMA table_info(arp_hosts)')
+        .map((row) => row['name'] as String)
+        .toSet();
+    if (!columns.contains('mdns_services')) {
+      _db.execute(
+        "ALTER TABLE arp_hosts ADD COLUMN mdns_services TEXT NOT NULL DEFAULT '[]';",
+      );
+    }
   }
 
   static String _cleanMacHex(String mac) {
@@ -118,8 +130,9 @@ class ArpDatabaseService {
               ip_address, ip_numeric, mac_address, mac_clean, vendor,
               hostname, custom_name, subnet, interface_name, status, discovery_method,
               arp_type, rtt_ms, ttl, first_seen_ms, last_seen_ms,
-              response_count, conflicting_macs, associated_ips, notes, raw_arp_line
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              response_count, conflicting_macs, associated_ips, notes, raw_arp_line,
+              mdns_services
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''',
             [
               incoming.ipAddress,
@@ -143,6 +156,7 @@ class ArpDatabaseService {
               jsonEncode(incoming.associatedIps),
               effectiveNotes,
               incoming.rawArpLine,
+              jsonEncode(incoming.mdnsServices),
             ],
           );
         } else {
@@ -191,6 +205,11 @@ class ArpDatabaseService {
             ...mergedMacs.map(_cleanMacHex),
           }.join(' ');
 
+          final mergedMdnsServices = <String>{
+            ...existing.mdnsServices,
+            ...incoming.mdnsServices,
+          }.toList()..sort();
+
           _db.execute(
             '''
             UPDATE arp_hosts SET
@@ -210,7 +229,8 @@ class ArpDatabaseService {
               response_count = response_count + 1,
               conflicting_macs = ?,
               notes = ?,
-              raw_arp_line = CASE WHEN ? != '' THEN ? ELSE raw_arp_line END
+              raw_arp_line = CASE WHEN ? != '' THEN ? ELSE raw_arp_line END,
+              mdns_services = ?
             WHERE ip_address = ?
             ''',
             [
@@ -233,6 +253,7 @@ class ArpDatabaseService {
               finalNotes,
               incoming.rawArpLine,
               incoming.rawArpLine,
+              jsonEncode(mergedMdnsServices),
               incoming.ipAddress,
             ],
           );
@@ -249,6 +270,65 @@ class ArpDatabaseService {
     }
 
     _enforceRetentionCap();
+  }
+
+  /// Applies passively discovered mDNS hostnames and service badges to matching
+  /// IP rows in SQLite without overwriting existing non-empty hostnames.
+  int applyMdnsEnrichment(Map<String, MdnsHostInfo> discoveries) {
+    if (discoveries.isEmpty) return 0;
+    var updatedCount = 0;
+
+    _db.execute('BEGIN TRANSACTION');
+    try {
+      for (final entry in discoveries.entries) {
+        final ip = entry.key;
+        final info = entry.value;
+        if (info.isEmpty) continue;
+
+        final rows = _db.select(
+          'SELECT hostname, mdns_services FROM arp_hosts WHERE ip_address = ? LIMIT 1',
+          [ip],
+        );
+        if (rows.isEmpty) continue;
+
+        final existingHostname = rows.first['hostname'] as String?;
+        final existingServicesRaw =
+            rows.first['mdns_services'] as String? ?? '[]';
+        final existingServices = <String>[];
+        try {
+          final decoded = jsonDecode(existingServicesRaw);
+          if (decoded is List) {
+            existingServices.addAll(decoded.map((e) => e.toString()));
+          }
+        } catch (_) {}
+
+        final mergedServices = <String>{
+          ...existingServices,
+          ...info.services,
+        }.toList()..sort();
+
+        final nextHostname =
+            (existingHostname == null || existingHostname.trim().isEmpty)
+                ? info.hostname
+                : existingHostname;
+
+        _db.execute(
+          '''
+          UPDATE arp_hosts
+          SET hostname = ?, mdns_services = ?
+          WHERE ip_address = ?
+          ''',
+          [nextHostname, jsonEncode(mergedServices), ip],
+        );
+        updatedCount++;
+      }
+      _db.execute('COMMIT');
+    } catch (e) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+
+    return updatedCount;
   }
 
   /// Updates custom device name for all rows claiming the specified MAC address.

@@ -9,6 +9,7 @@ import '../services/export/export_service.dart';
 import '../services/generator/demo_arp_generator.dart';
 import '../services/import/csv_import_service.dart';
 import '../services/network/network_adapter_service.dart';
+import '../services/scanner/mdns_enrichment_service.dart';
 import '../services/scanner/subnet_scanner_service.dart';
 
 class ArpRepository {
@@ -183,6 +184,10 @@ class ArpRepository {
   void upsertBatch(List<ArpHostRecord> records, {bool isImport = false, bool isDemo = false}) {
     final synced = syncWithSharedDevices(records, isImport: isImport, isDemo: isDemo);
     _dbService.upsertBatch(synced);
+  }
+
+  int applyMdnsEnrichment(Map<String, MdnsHostInfo> discoveries) {
+    return _dbService.applyMdnsEnrichment(discoveries);
   }
 
   void cleanupCancelledSweep() {

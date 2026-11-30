@@ -33,6 +33,7 @@ class ArpHostRecord {
     this.igmpQuerierVersion,
     this.lastQuerierSeen,
     this.openWebPorts = const [],
+    this.mdnsServices = const [],
   });
 
   final int? id;
@@ -66,6 +67,9 @@ class ArpHostRecord {
 
   /// Probed open HTTP/HTTPS web UI ports (transient; not persisted to SQLite).
   final List<OpenWebPort> openWebPorts;
+
+  /// Advertised mDNS / Zeroconf service types (persisted in SQLite).
+  final List<String> mdnsServices;
 
   DateTime get firstSeen => DateTime.fromMillisecondsSinceEpoch(firstSeenMs);
   DateTime get lastSeen => DateTime.fromMillisecondsSinceEpoch(lastSeenMs);
@@ -226,6 +230,7 @@ class ArpHostRecord {
     String? igmpQuerierVersion,
     DateTime? lastQuerierSeen,
     List<OpenWebPort>? openWebPorts,
+    List<String>? mdnsServices,
   }) {
     return ArpHostRecord(
       id: id ?? this.id,
@@ -255,12 +260,14 @@ class ArpHostRecord {
       igmpQuerierVersion: igmpQuerierVersion ?? this.igmpQuerierVersion,
       lastQuerierSeen: lastQuerierSeen ?? this.lastQuerierSeen,
       openWebPorts: openWebPorts ?? this.openWebPorts,
+      mdnsServices: mdnsServices ?? this.mdnsServices,
     );
   }
 
   factory ArpHostRecord.fromRow(Map<String, Object?> row) {
     final conflictsJson = row['conflicting_macs'] as String? ?? '[]';
     final ipsJson = row['associated_ips'] as String? ?? '[]';
+    final mdnsJson = row['mdns_services'] as String? ?? '[]';
 
     List<String> parseList(String raw) {
       try {
@@ -294,6 +301,7 @@ class ArpHostRecord {
       associatedIps: parseList(ipsJson),
       notes: row['notes'] as String? ?? '',
       rawArpLine: row['raw_arp_line'] as String? ?? '',
+      mdnsServices: parseList(mdnsJson),
     );
   }
 
@@ -319,6 +327,7 @@ class ArpHostRecord {
       'associatedIps': associatedIps,
       'notes': notes,
       'rawArpLine': rawArpLine,
+      'mdnsServices': mdnsServices,
     };
   }
 }

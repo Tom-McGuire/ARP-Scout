@@ -18,6 +18,11 @@ void main(List<String> args) async {
   } catch (e) {
     debugPrint('Shared database offline: $e');
   }
+  try {
+    await SharedLogDatabase.instance.init();
+  } catch (e) {
+    debugPrint('Shared log database offline: $e');
+  }
 
   final initialMode = await SuiteThemeSyncService.getThemeMode();
   AppTheme.isDark = (initialMode == 'dark');

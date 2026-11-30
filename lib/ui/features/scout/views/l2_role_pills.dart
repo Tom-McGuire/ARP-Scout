@@ -16,24 +16,27 @@ class L2RolePills extends StatelessWidget {
     if (!record.isStpRootBridge && !record.isIgmpQuerier) {
       return const SizedBox.shrink();
     }
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (record.isStpRootBridge)
-          _pill(
-            '👑 STP ROOT',
-            stpRootColor,
-            tooltip: record.stpRootPriority != null
-                ? 'STP Root Bridge (Priority ${record.stpRootPriority})'
-                : 'STP Root Bridge',
-          ),
-        if (record.isIgmpQuerier)
-          _pill(
-            '📡 IGMP QUERIER',
-            igmpQuerierColor,
-            tooltip: _igmpTooltip(record),
-          ),
-      ],
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (record.isStpRootBridge)
+            _pill(
+              '👑 STP ROOT',
+              stpRootColor,
+              tooltip: record.stpRootPriority != null
+                  ? 'STP Root Bridge (Priority ${record.stpRootPriority})'
+                  : 'STP Root Bridge',
+            ),
+          if (record.isIgmpQuerier)
+            _pill(
+              '📡 IGMP QUERIER',
+              igmpQuerierColor,
+              tooltip: _igmpTooltip(record),
+            ),
+        ],
+      ),
     );
   }
 

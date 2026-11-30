@@ -12,6 +12,7 @@ import '../../../../data/services/oui/oui_lookup_service.dart';
 import '../../../../domain/models/arp_host_record.dart';
 import '../view_models/arp_scout_view_model.dart';
 import 'l2_role_pills.dart';
+import 'mdns_service_pills.dart';
 
 class ArpDetailPanel extends StatefulWidget {
   const ArpDetailPanel({super.key});
@@ -241,6 +242,38 @@ class _ArpDetailPanelState extends State<ArpDetailPanel>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (record.mdnsServices.isNotEmpty) ...[
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceHigh,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Theme.of(context).dividerColor),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'ADVERTISED mDNS / ZEROCONF SERVICES',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      MdnsServicePills(
+                        record: record,
+                        maxVisible: record.mdnsServices.length,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (record.isStpRootBridge || record.isIgmpQuerier) ...[
             Container(
               width: double.infinity,

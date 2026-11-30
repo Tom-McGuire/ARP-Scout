@@ -7,15 +7,18 @@ import '../../../../data/repositories/arp_repository.dart';
 import '../../../../data/services/import/csv_import_service.dart';
 import '../../../../data/services/oui/oui_lookup_service.dart';
 import '../../../../data/services/scanner/l2_role_sniffer_service.dart';
+import '../../../../data/services/scanner/mdns_enrichment_service.dart';
 import '../../../../data/services/scanner/subnet_scanner_service.dart';
 import '../../../../data/services/scanner/web_port_probe_service.dart';
 import '../../../../data/services/storage/arp_scout_preferences_service.dart';
+import '../../../../data/services/syslog/syslog_alert_service.dart';
 import '../../../../domain/models/arp_filter.dart';
 import '../../../../domain/models/arp_host_record.dart';
 import '../../../../domain/models/host_status.dart';
 import '../../../../domain/models/network_adapter_info.dart';
 import '../../../../domain/models/open_web_port.dart';
 import '../../../../domain/models/scan_progress.dart';
+import '../../../../domain/models/syslog_alert_config.dart';
 import '../../../../domain/models/unknown_device_entry.dart';
 
 class ArpScoutViewModel extends ChangeNotifier {
@@ -26,10 +29,15 @@ class ArpScoutViewModel extends ChangeNotifier {
     this.initialAdapterName,
     bool autoStart = false,
     L2RoleSnifferService? roleSniffer,
+    MdnsEnrichmentService? mdnsEnrichmentService,
     WebPortProbeService? webPortProbeService,
+    SyslogAlertService? syslogAlertService,
   }) : initialAutoStart = autoStart,
        _roleSniffer = roleSniffer ?? L2RoleSnifferService(),
+       _mdnsEnrichmentService =
+           mdnsEnrichmentService ?? MdnsEnrichmentService(),
        _webPortProbeService = webPortProbeService ?? WebPortProbeService(),
+       _syslogAlertService = syslogAlertService ?? SyslogAlertService(),
        _repository = repository ?? ArpRepository() {
     _refreshQuery(notify: false);
     initializationFuture = _init();
@@ -39,7 +47,12 @@ class ArpScoutViewModel extends ChangeNotifier {
 
   final ArpRepository _repository;
   final L2RoleSnifferService _roleSniffer;
+  final MdnsEnrichmentService _mdnsEnrichmentService;
   final WebPortProbeService _webPortProbeService;
+  final SyslogAlertService _syslogAlertService;
+  SyslogAlertConfig _syslogConfig = const SyslogAlertConfig();
+  final Set<String> _alertedConflictSignatures = {};
+  final Set<String> _knownSweepIps = {};
   L2RoleSniffResult _roles = L2RoleSniffResult.empty;
   bool _sniffingStp = false;
   bool _listeningIgmp = false;
@@ -65,6 +78,7 @@ class ArpScoutViewModel extends ChangeNotifier {
   int _unfilteredTotalCount = 0;
   bool _isLoadingMore = false;
   bool _isImporting = false;
+  bool _isDemoMode = false;
   String? _loadedFileName;
   ArpHostRecord? _selectedRecord;
   Timer? _watchTimer;
@@ -83,6 +97,74 @@ class ArpScoutViewModel extends ChangeNotifier {
   bool get isListeningForIgmp => _listeningIgmp;
   bool get probeWebPortsEnabled => _probeWebPortsEnabled;
   bool get isProbingWebPorts => _isProbingWebPorts;
+  SyslogAlertConfig get syslogConfig => _syslogConfig;
+  int get syslogAlertsSent => _syslogAlertService.sentCount;
+  String? get syslogLastError => _syslogAlertService.lastError;
+
+  void updateSyslogConfig(SyslogAlertConfig config) {
+    _syslogConfig = config;
+    notifyListeners();
+  }
+
+  Future<bool> sendTestSyslogAlert(SyslogAlertConfig draftConfig) async {
+    final ok = await _syslogAlertService.sendAlert(
+      config: draftConfig,
+      severity: SyslogSeverity.informational,
+      msgId: 'TEST_ALERT',
+      message:
+          'Test RFC 5424 alert from ARP Scout (${draftConfig.destinationSummary})',
+      sourceIp: _selectedAdapter.isAllInterfaces
+          ? '127.0.0.1'
+          : _selectedAdapter.ipAddress,
+      forceWhenDisabled: true,
+    );
+    notifyListeners();
+    return ok;
+  }
+
+  void _emitSyslogForHosts(
+    List<ArpHostRecord> hosts, {
+    bool emitNewHosts = false,
+  }) {
+    if (!_syslogConfig.enabled) return;
+
+    for (final host in hosts) {
+      if (host.hasConflict) {
+        final macs = List<String>.from(host.conflictingMacs)..sort();
+        final sig = '${host.ipAddress}|${macs.join(",")}';
+        if (_alertedConflictSignatures.add(sig)) {
+          final macList = macs.isNotEmpty
+              ? macs.join(', ')
+              : host.macAddress;
+          unawaited(
+            _syslogAlertService.sendAlert(
+              config: _syslogConfig,
+              severity: SyslogSeverity.critical,
+              msgId: 'IP_CONFLICT',
+              sourceIp: host.ipAddress,
+              sourceMac: host.macAddress,
+              message:
+                  'IP CONFLICT on ${host.ipAddress} (subnet ${host.subnet}): competing MACs [$macList]',
+            ),
+          );
+        }
+      } else if (emitNewHosts &&
+          host.status == HostStatus.online &&
+          _knownSweepIps.add(host.ipAddress)) {
+        unawaited(
+          _syslogAlertService.sendAlert(
+            config: _syslogConfig,
+            severity: SyslogSeverity.notice,
+            msgId: 'HOST_DISCOVERED',
+            sourceIp: host.ipAddress,
+            sourceMac: host.macAddress,
+            message:
+                'New host discovered: ${host.ipAddress} (${host.macAddress}, ${host.vendor}) on ${host.subnet}',
+          ),
+        );
+      }
+    }
+  }
 
   void toggleWebPortProbe() {
     _probeWebPortsEnabled = !_probeWebPortsEnabled;
@@ -223,6 +305,7 @@ class ArpScoutViewModel extends ChangeNotifier {
   bool get hasMoreHosts => _hosts.length < _totalHostCount;
   bool get isLoadingMore => _isLoadingMore;
   bool get isImporting => _isImporting;
+  bool get isDemoMode => _isDemoMode;
   String? get loadedFileName => _loadedFileName;
   ArpHostRecord? get selectedRecord => _selectedRecord;
   String get sortColumn => _filter.sortColumn;
@@ -696,6 +779,9 @@ class ArpScoutViewModel extends ChangeNotifier {
     final sniffFuture = (arpCacheOnly || _selectedAdapter.isAllInterfaces)
         ? Future.value(L2RoleSniffResult.empty)
         : _trackedStpSniff(_selectedAdapter.name);
+    final mdnsFuture = arpCacheOnly
+        ? Future.value(const <String, MdnsHostInfo>{})
+        : _mdnsEnrichmentService.sniff();
 
     try {
       final results = await _repository.performSubnetSweep(
@@ -738,6 +824,10 @@ class ArpScoutViewModel extends ChangeNotifier {
       );
 
       final sniffed = await sniffFuture;
+      final mdnsDiscoveries = await mdnsFuture;
+      if (mdnsDiscoveries.isNotEmpty) {
+        _repository.applyMdnsEnrichment(mdnsDiscoveries);
+      }
       if (!sniffed.isEmpty) {
         _roles = L2RoleSniffResult(
           stpRootMac: sniffed.stpRootMac ?? _roles.stpRootMac,
@@ -765,6 +855,7 @@ class ArpScoutViewModel extends ChangeNotifier {
         lastScanCompletedAt: DateTime.now(),
       );
       _refreshQuery();
+      _emitSyslogForHosts(_hosts, emitNewHosts: !arpCacheOnly);
     } catch (e) {
       _repository.cleanupCancelledSweep();
       _scanProgress = _scanProgress.copyWith(
@@ -851,6 +942,57 @@ class ArpScoutViewModel extends ChangeNotifier {
     _refreshQuery();
   }
 
+  /// Starts the Interactive Demo Spotlight Walkthrough with isolated in-memory
+  /// demo data (never written to `SharedDeviceDatabase`).
+  void startDemoWalkthrough() {
+    if (isScanningOrWatching) return;
+    _isDemoMode = true;
+    loadDemoTopology();
+
+    // Enrich demo hosts with realistic transient L2 roles, web UI ports, and mDNS services
+    final onlineHosts = _hosts
+        .where((h) => h.status == HostStatus.online)
+        .toList();
+    if (onlineHosts.isNotEmpty) {
+      final gateway = onlineHosts.first;
+      _roles = L2RoleSniffResult(
+        stpRootMac: gateway.macAddress,
+        stpRootPriority: 4096,
+        igmpQuerierIp: gateway.ipAddress,
+        igmpQuerierVersion: 'IGMPv3',
+      );
+      _openWebPortsByIp[gateway.ipAddress] = const [
+        OpenWebPort(port: 80, isHttps: false),
+        OpenWebPort(port: 443, isHttps: true),
+      ];
+      if (onlineHosts.length > 1) {
+        _openWebPortsByIp[onlineHosts[1].ipAddress] = const [
+          OpenWebPort(port: 8080, isHttps: false),
+        ];
+        _repository.applyMdnsEnrichment({
+          onlineHosts[1].ipAddress: const MdnsHostInfo(
+            services: ['_sacn._udp', '_ssh._tcp'],
+          ),
+        });
+      }
+      if (onlineHosts.length > 2) {
+        _repository.applyMdnsEnrichment({
+          onlineHosts[2].ipAddress: const MdnsHostInfo(
+            services: ['_netaudio-arc._udp', '_artnet._udp'],
+          ),
+        });
+      }
+    }
+    _refreshQuery();
+  }
+
+  /// Ends the Interactive Demo Spotlight Walkthrough and automatically clears
+  /// all demo data from the workspace.
+  void endDemoWalkthrough() {
+    _isDemoMode = false;
+    clearHosts();
+  }
+
   /// Simulates a Gratuitous ARP conflict on an existing online host to demonstrate real-time conflict detection.
   void simulateRogueMacConflict({ArpHostRecord? target}) {
     final candidate =
@@ -887,6 +1029,7 @@ class ArpScoutViewModel extends ChangeNotifier {
 
     _repository.upsertBatch([conflictingObservation]);
     _refreshQuery();
+    _emitSyslogForHosts(_hosts);
   }
 
   void setSearchQuery(String query) {
@@ -970,6 +1113,8 @@ class ArpScoutViewModel extends ChangeNotifier {
     _webProbeGeneration++;
     _isProbingWebPorts = false;
     _openWebPortsByIp.clear();
+    _alertedConflictSignatures.clear();
+    _knownSweepIps.clear();
     _roles = L2RoleSniffResult.empty;
     _repository.clearAll();
     _selectedRecord = null;
@@ -1047,6 +1192,7 @@ class ArpScoutViewModel extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _roleSniffer.cancelIgmpListen();
+    _syslogAlertService.dispose();
     _watchTimer?.cancel();
     _sharedDbSubscription?.cancel();
     _repository.dispose();

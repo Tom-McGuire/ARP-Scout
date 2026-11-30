@@ -2,19 +2,56 @@ import 'package:material_ui/material_ui.dart';
 import '../../../theme/app_theme.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../domain/models/network_adapter_info.dart';
 import '../view_models/arp_scout_view_model.dart';
 import 'dialogs/device_library_dialog.dart';
+import 'dialogs/syslog_settings_dialog.dart';
 
 class ArpControlBar extends StatefulWidget {
-  const ArpControlBar({super.key});
+  static const String userManualUrl =
+      'https://github.com/Tom-McGuire/ARP-Scout/blob/main/USER_MANUAL.pdf';
+
+  const ArpControlBar({
+    super.key,
+    this.adapterSubnetZoneKey,
+    this.sweepActionsZoneKey,
+    this.externalUrlLauncher,
+  });
+
+  final GlobalKey? adapterSubnetZoneKey;
+  final GlobalKey? sweepActionsZoneKey;
+  final Future<bool> Function(Uri url)? externalUrlLauncher;
 
   @override
   State<ArpControlBar> createState() => _ArpControlBarState();
 }
 
 class _ArpControlBarState extends State<ArpControlBar> {
+  Future<void> _openUserManual(BuildContext context) async {
+    final uri = Uri.parse(ArpControlBar.userManualUrl);
+    var launched = false;
+    try {
+      if (widget.externalUrlLauncher != null) {
+        launched = await widget.externalUrlLauncher!(uri);
+      } else {
+        launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (_) {
+      launched = false;
+    }
+    if (!launched && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Open USER_MANUAL.pdf in your browser: ${ArpControlBar.userManualUrl}',
+          ),
+          duration: Duration(seconds: 4),
+        ),
+      );
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final vm = context.watch<ArpScoutViewModel>();
@@ -97,6 +134,7 @@ class _ArpControlBarState extends State<ArpControlBar> {
                               // ==================== ZONE 2: INTERFACE & TARGET ====================
                               // Network Interface Selector
                               Container(
+                                key: widget.adapterSubnetZoneKey,
                                 height: 32,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 8,
@@ -310,6 +348,7 @@ class _ArpControlBarState extends State<ArpControlBar> {
                               // ==================== ZONE 3: PRIMARY ACTIONS ====================
                               // Primary Action: Sweep Subnet / Stop Sweep
                               FilledButton.icon(
+                                key: widget.sweepActionsZoneKey,
                                 onPressed: () {
                                   if (isScanning) {
                                     vm.stopScan();
@@ -605,20 +644,45 @@ class _ArpControlBarState extends State<ArpControlBar> {
                               ),
                               const SizedBox(width: 8),
 
-                              // Load Demo Button (Icons.play_circle_outline)
+                              // Demo Walkthrough / Exit Demo Toggle Button
                               OutlinedButton.icon(
-                                onPressed: isScanning
+                                key: const Key('demo_walkthrough_button'),
+                                onPressed: vm.isScanningOrWatching
                                     ? null
-                                    : () => vm.loadDemoTopology(),
+                                    : () {
+                                        if (vm.isDemoMode) {
+                                          vm.endDemoWalkthrough();
+                                        } else {
+                                          vm.startDemoWalkthrough();
+                                        }
+                                      },
                                 icon: Icon(
-                                  Icons.play_circle_outline,
+                                  vm.isDemoMode
+                                      ? Icons.stop_circle_outlined
+                                      : Icons.play_circle_outline,
                                   size: 15,
+                                  color: vm.isDemoMode
+                                      ? const Color(0xFFF59E0B)
+                                      : null,
                                 ),
-                                label: const Text(
-                                  'Load Demo',
-                                  style: TextStyle(fontSize: 11),
+                                label: Text(
+                                  vm.isDemoMode ? 'Exit Demo' : 'Demo',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: vm.isDemoMode
+                                        ? const Color(0xFFF59E0B)
+                                        : null,
+                                    fontWeight: vm.isDemoMode
+                                        ? FontWeight.bold
+                                        : FontWeight.normal,
+                                  ),
                                 ),
                                 style: OutlinedButton.styleFrom(
+                                  side: vm.isDemoMode
+                                      ? const BorderSide(
+                                          color: Color(0xFFF59E0B),
+                                        )
+                                      : null,
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 10,
                                     vertical: 8,
@@ -744,6 +808,68 @@ class _ArpControlBarState extends State<ArpControlBar> {
                                         color: AppTheme.textSecondary,
                                       ),
                                     ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: vm.syslogConfig.enabled
+                                    ? 'RFC 5424 Syslog Alerting (${vm.syslogConfig.destinationSummary})'
+                                    : 'RFC 5424 Syslog Alerting Settings',
+                                child: InkWell(
+                                  key: const Key('syslog_settings_button'),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () =>
+                                      SyslogSettingsDialog.show(context),
+                                  child: Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      color: vm.syslogConfig.enabled
+                                          ? AppTheme.success.withValues(
+                                              alpha: 0.14,
+                                            )
+                                          : Colors.transparent,
+                                      border: Border.all(
+                                        color: vm.syslogConfig.enabled
+                                            ? AppTheme.success
+                                            : AppTheme.borderStrong,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      vm.syslogConfig.enabled
+                                          ? Icons.notifications_active
+                                          : Icons.notifications_none_outlined,
+                                      size: 16,
+                                      color: vm.syslogConfig.enabled
+                                          ? AppTheme.success
+                                          : AppTheme.textSecondary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Tooltip(
+                                message: 'User Manual (PDF)',
+                                child: InkWell(
+                                  key: const Key('help_manual_button'),
+                                  borderRadius: BorderRadius.circular(6),
+                                  onTap: () => _openUserManual(context),
+                                  child: Container(
+                                    width: 30,
+                                    height: 30,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(
+                                        color: AppTheme.borderStrong,
+                                      ),
+                                    ),
+                                    child: Icon(
+                                      Icons.help_outline,
+                                      size: 16,
+                                      color: AppTheme.textSecondary,
+                                    ),
                                   ),
                                 ),
                               ),
