@@ -94,5 +94,27 @@ Interface: 10.0.0.100 --- 0x5
       expect(parsed[3].macAddress, equals('68:D7:9A:11:22:33'));
       expect(parsed[3].interfaceIp, equals('wlan0'));
     });
+
+    test('parseArpTableOutput preserves .0/.255 hosts on /16 and filters on /24', () {
+      const sample = '''
+10.0.1.255 dev eth0 lladdr 00:50:56:aa:bb:01 REACHABLE
+10.0.2.0 dev eth0 lladdr 00:50:56:aa:bb:02 REACHABLE
+10.0.1.10 dev eth0 lladdr 00:50:56:aa:bb:03 REACHABLE
+''';
+      final wideParsed = SubnetScannerService.parseArpTableOutput(
+        sample,
+        prefixLength: 16,
+      );
+      expect(
+        wideParsed.map((e) => e.ipAddress),
+        containsAll(['10.0.1.255', '10.0.2.0', '10.0.1.10']),
+      );
+
+      final slash24Parsed = SubnetScannerService.parseArpTableOutput(
+        sample,
+        prefixLength: 24,
+      );
+      expect(slash24Parsed.map((e) => e.ipAddress), equals(['10.0.1.10']));
+    });
   });
 }

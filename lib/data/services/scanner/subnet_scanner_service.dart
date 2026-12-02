@@ -205,14 +205,27 @@ class SubnetScannerService {
 
   /// Parses cross-platform `arp -a` / `arp -an` / `ip neigh` output into structured L2 entries
   /// using [ArpCacheParser] from `network_suite_shared`.
-  static List<ParsedArpEntry> parseArpTableOutput(String rawOutput) {
-    return ArpCacheParser.parse(rawOutput);
+  static List<ParsedArpEntry> parseArpTableOutput(
+    String rawOutput, {
+    int? prefixLength,
+  }) {
+    return ArpCacheParser.parse(rawOutput, prefixLength: prefixLength);
   }
 
   /// Reads the local operating system ARP table (`arp -a` on Windows, `ip neigh` / `arp -an` on Linux/macOS)
   /// using [ArpCacheParser] from `network_suite_shared`.
-  Future<List<ParsedArpEntry>> readSystemArpCache() {
-    return ArpCacheParser().readSystemArpCache();
+  Future<List<ParsedArpEntry>> readSystemArpCache({int? prefixLength}) {
+    return ArpCacheParser().readSystemArpCache(prefixLength: prefixLength);
+  }
+
+  static int? _extractPrefixLength(String targetSubnet) {
+    final trimmed = targetSubnet.trim();
+    if (!trimmed.contains('/')) return null;
+    final parts = trimmed.split('/');
+    if (parts.length != 2) return null;
+    final prefix = int.tryParse(parts[1].trim());
+    if (prefix == null || prefix < 1 || prefix > 32) return null;
+    return prefix;
   }
 
   /// Executes a single fast ICMP echo probe to trigger kernel ARP resolution and measure RTT/TTL.
@@ -362,7 +375,10 @@ class SubnetScannerService {
       const [],
     );
 
-    final arpEntries = await readSystemArpCache();
+    final prefixLength = arpCacheOnly
+        ? null
+        : _extractPrefixLength(targetSubnet);
+    final arpEntries = await readSystemArpCache(prefixLength: prefixLength);
 
     // Group ARP entries by IP to detect multi-MAC conflicts for the same IP
     final arpByIp = <String, List<ParsedArpEntry>>{};
