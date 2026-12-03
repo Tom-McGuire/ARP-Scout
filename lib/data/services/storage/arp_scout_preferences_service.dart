@@ -9,24 +9,28 @@ class ArpScoutPreferences {
     this.hiddenDeviceMacs = const {},
     this.explicitlyShownMacs = const {},
     this.selectedDeviceMacs = const {},
+    this.savedTargetProfiles = const {},
   });
 
   final bool showAutoDetected;
   final Set<String> hiddenDeviceMacs;
   final Set<String> explicitlyShownMacs;
   final Set<String> selectedDeviceMacs;
+  final Map<String, String> savedTargetProfiles;
 
   ArpScoutPreferences copyWith({
     bool? showAutoDetected,
     Set<String>? hiddenDeviceMacs,
     Set<String>? explicitlyShownMacs,
     Set<String>? selectedDeviceMacs,
+    Map<String, String>? savedTargetProfiles,
   }) {
     return ArpScoutPreferences(
       showAutoDetected: showAutoDetected ?? this.showAutoDetected,
       hiddenDeviceMacs: hiddenDeviceMacs ?? this.hiddenDeviceMacs,
       explicitlyShownMacs: explicitlyShownMacs ?? this.explicitlyShownMacs,
       selectedDeviceMacs: selectedDeviceMacs ?? this.selectedDeviceMacs,
+      savedTargetProfiles: savedTargetProfiles ?? this.savedTargetProfiles,
     );
   }
 
@@ -35,6 +39,7 @@ class ArpScoutPreferences {
         'hiddenDeviceMacs': hiddenDeviceMacs.toList(),
         'explicitlyShownMacs': explicitlyShownMacs.toList(),
         'selectedDeviceMacs': selectedDeviceMacs.toList(),
+        'savedTargetProfiles': savedTargetProfiles,
       };
 
   factory ArpScoutPreferences.fromJson(Map<String, dynamic> json) {
@@ -66,11 +71,26 @@ class ArpScoutPreferences {
             .toSet()
         : <String>{};
 
+    final profilesRaw = json['savedTargetProfiles'];
+    final savedProfiles = <String, String>{};
+    if (profilesRaw is Map) {
+      for (final entry in profilesRaw.entries) {
+        if (entry.key is String && entry.value is String) {
+          final k = (entry.key as String).trim();
+          final v = (entry.value as String).trim();
+          if (k.isNotEmpty && v.isNotEmpty) {
+            savedProfiles[k] = v;
+          }
+        }
+      }
+    }
+
     return ArpScoutPreferences(
       showAutoDetected: showAuto,
       hiddenDeviceMacs: hiddenSet,
       explicitlyShownMacs: shownSet,
       selectedDeviceMacs: selectedSet,
+      savedTargetProfiles: savedProfiles,
     );
   }
 }

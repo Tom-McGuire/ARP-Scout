@@ -89,6 +89,7 @@ class ArpScoutViewModel extends ChangeNotifier {
   Set<String> _hiddenDeviceMacs = {};
   Set<String> _explicitlyShownMacs = {};
   Map<String, int> _deviceCounts = {};
+  Map<String, String> _savedTargetProfiles = {};
 
   List<NetworkAdapterInfo> get adapters => _adapters;
 
@@ -316,6 +317,25 @@ class ArpScoutViewModel extends ChangeNotifier {
   bool get showAutoDetected => _showAutoDetected;
   Set<String> get hiddenDeviceMacs => _hiddenDeviceMacs;
   Set<String> get explicitlyShownMacs => _explicitlyShownMacs;
+  Map<String, String> get savedTargetProfiles =>
+      Map.unmodifiable(_savedTargetProfiles);
+
+  void saveTargetProfile(String name, String targetSpec) {
+    final cleanName = name.trim();
+    final cleanSpec = targetSpec.trim();
+    if (cleanName.isEmpty || cleanSpec.isEmpty) return;
+    _savedTargetProfiles = {..._savedTargetProfiles, cleanName: cleanSpec};
+    _savePreferences();
+    notifyListeners();
+  }
+
+  void deleteTargetProfile(String name) {
+    if (!_savedTargetProfiles.containsKey(name)) return;
+    final next = Map<String, String>.from(_savedTargetProfiles)..remove(name);
+    _savedTargetProfiles = next;
+    _savePreferences();
+    notifyListeners();
+  }
 
   /// Known devices from SharedDeviceDatabase that have been given a custom name
   List<SharedDevice> get allKnownCustomDevices {
@@ -468,6 +488,9 @@ class ArpScoutViewModel extends ChangeNotifier {
       _showAutoDetected = prefs.showAutoDetected;
       _hiddenDeviceMacs = prefs.hiddenDeviceMacs;
       _explicitlyShownMacs = prefs.explicitlyShownMacs;
+      _savedTargetProfiles = Map<String, String>.from(
+        prefs.savedTargetProfiles,
+      );
       if (prefs.selectedDeviceMacs.isNotEmpty) {
         _filter = _filter.copyWith(
           selectedDeviceMacs: prefs.selectedDeviceMacs,
@@ -483,6 +506,7 @@ class ArpScoutViewModel extends ChangeNotifier {
         hiddenDeviceMacs: _hiddenDeviceMacs,
         explicitlyShownMacs: _explicitlyShownMacs,
         selectedDeviceMacs: _filter.selectedDeviceMacs,
+        savedTargetProfiles: _savedTargetProfiles,
       ),
     );
   }
@@ -746,27 +770,35 @@ class ArpScoutViewModel extends ChangeNotifier {
         ? subnetOverride.trim()
         : _scanProgress.targetSubnet;
 
-    final targetIps = arpCacheOnly
-        ? const <String>[]
-        : SubnetScannerService.expandTargetSubnet(targetSubnet);
+    final parsedTargets = arpCacheOnly
+        ? null
+        : SubnetScannerService.parseTargetRanges(targetSubnet);
+    final targetIps = parsedTargets?.hosts ?? const <String>[];
 
-    if (!arpCacheOnly && targetIps.isEmpty) {
+    if (!arpCacheOnly &&
+        (parsedTargets == null || !parsedTargets.isValid)) {
+      final invalidNote =
+          (parsedTargets != null && parsedTargets.invalidTokens.isNotEmpty)
+          ? ' Invalid token(s): ${parsedTargets.invalidTokens.join(", ")}.'
+          : '';
       _scanProgress = _scanProgress.copyWith(
         lastError:
-            'Invalid subnet CIDR or IP range "$targetSubnet". Use format 192.168.1.0/24 or 192.168.1.1-254.',
+            'Invalid subnet CIDR or IP range "$targetSubnet".$invalidNote Use format 192.168.1.0/24, 192.168.1.1-254, or comma/& separated multi-ranges.',
       );
       notifyListeners();
       return;
     }
+
+    final phasePrefix = (parsedTargets != null && parsedTargets.isMultiRange)
+        ? 'Starting Multi-Range Sweep (${parsedTargets.segments.length} ranges, ${targetIps.length} hosts)...'
+        : 'Starting L2/L3 Subnet Sweep...';
 
     _scanProgress = _scanProgress.copyWith(
       isScanning: true,
       targetSubnet: targetSubnet,
       probedHosts: 0,
       totalHosts: targetIps.length,
-      currentPhase: arpCacheOnly
-          ? 'Reading OS L2 ARP Table...'
-          : 'Starting L2/L3 Subnet Sweep...',
+      currentPhase: arpCacheOnly ? 'Reading OS L2 ARP Table...' : phasePrefix,
       clearError: true,
       generatedCommand: SubnetScannerService.buildCliPreviewCommand(
         targetSubnet,

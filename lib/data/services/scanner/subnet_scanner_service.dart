@@ -56,12 +56,20 @@ class SubnetScannerService {
     return binaryName;
   }
 
-  /// Validates that [input] is a safe, well-formed CIDR, IP range, or IPv4 address.
+  /// Validates that [input] is a safe, well-formed single- or multi-range IPv4 target.
   static bool isValidTargetSpecification(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return false;
-    if (!RegExp(r'^[0-9./-]+$').hasMatch(trimmed)) return false;
-    return expandTargetSubnet(trimmed, maxHosts: 1).isNotEmpty;
+    return TargetRangeParser.parse(trimmed, maxHosts: 1).isValid;
+  }
+
+  /// Parses and expands a single- or multi-range IPv4 target specification
+  /// using [TargetRangeParser] from `network_suite_shared`.
+  static TargetExpansionResult parseTargetRanges(
+    String input, {
+    int maxHosts = TargetRangeParser.defaultMaxHosts,
+  }) {
+    return TargetRangeParser.parse(input, maxHosts: maxHosts);
   }
 
   /// Generates a sanitized preview CLI command string for the inspector / toolbar.
@@ -125,82 +133,15 @@ class SubnetScannerService {
     return false;
   }
 
-  /// Parses a CIDR (e.g. 192.168.1.0/24), IP range (192.168.1.1-192.168.1.50 or 192.168.1.1-50),
-  /// or single IPv4 address into a list of host IPv4 addresses to probe (capped at [maxHosts]).
-  static List<String> expandTargetSubnet(String input, {int maxHosts = 1024}) {
-    final trimmed = input.trim();
-    if (trimmed.isEmpty) return const [];
-
-    // 1. Check CIDR notation: a.b.c.d/prefix
-    if (trimmed.contains('/')) {
-      final parts = trimmed.split('/');
-      if (parts.length != 2) return const [];
-      final baseIp = parts[0].trim();
-      final prefix = int.tryParse(parts[1].trim());
-      if (!ArpHostRecord.isValidIpv4(baseIp) ||
-          prefix == null ||
-          prefix < 16 ||
-          prefix > 32) {
-        return const [];
-      }
-      final ipNum = ArpHostRecord.ipv4ToInt(baseIp);
-      if (ipNum == 0 && baseIp != '0.0.0.0') return const [];
-
-      if (prefix == 32) return [baseIp];
-      final hostBits = 32 - prefix;
-      final mask = (0xFFFFFFFF << hostBits) & 0xFFFFFFFF;
-      final network = ipNum & mask;
-      final broadcast = network | ((1 << hostBits) - 1);
-
-      final startIp = prefix >= 31 ? network : network + 1;
-      final endIp = prefix >= 31 ? broadcast : broadcast - 1;
-      final count = (endIp - startIp + 1).clamp(0, maxHosts);
-
-      return List<String>.generate(
-        count,
-        (i) => ArpHostRecord.intToIpv4(startIp + i),
-      );
-    }
-
-    // 2. Check range notation: 192.168.1.1-192.168.1.100 or 192.168.1.1-50
-    if (trimmed.contains('-')) {
-      final parts = trimmed.split('-');
-      if (parts.length != 2) return const [];
-      final startStr = parts[0].trim();
-      final endStr = parts[1].trim();
-      if (!ArpHostRecord.isValidIpv4(startStr)) return const [];
-      final startNum = ArpHostRecord.ipv4ToInt(startStr);
-      if (startNum == 0) return const [];
-
-      int endNum;
-      if (endStr.contains('.')) {
-        if (!ArpHostRecord.isValidIpv4(endStr)) return const [];
-        endNum = ArpHostRecord.ipv4ToInt(endStr);
-      } else {
-        final lastOctet = int.tryParse(endStr);
-        if (lastOctet == null || lastOctet < 0 || lastOctet > 255) {
-          return const [];
-        }
-        final octets = startStr.split('.');
-        endNum = ArpHostRecord.ipv4ToInt(
-          '${octets[0]}.${octets[1]}.${octets[2]}.$lastOctet',
-        );
-      }
-
-      if (endNum < startNum) return const [];
-      final count = (endNum - startNum + 1).clamp(0, maxHosts);
-      return List<String>.generate(
-        count,
-        (i) => ArpHostRecord.intToIpv4(startNum + i),
-      );
-    }
-
-    // 3. Single IPv4 address
-    if (ArpHostRecord.isValidIpv4(trimmed)) {
-      return [trimmed];
-    }
-
-    return const [];
+  /// Parses a single- or multi-range target specification (e.g.
+  /// `10.101.1.0/25 & 10.101.50.0/24 & 10.101.100.0/23`, `192.168.1.1-50`, or
+  /// a single IPv4 address) into a deduplicated list of host IPv4 addresses to
+  /// probe (capped at [maxHosts], defaulting to `2,048`).
+  static List<String> expandTargetSubnet(
+    String input, {
+    int maxHosts = TargetRangeParser.defaultMaxHosts,
+  }) {
+    return TargetRangeParser.parse(input, maxHosts: maxHosts).hosts;
   }
 
   /// Parses cross-platform `arp -a` / `arp -an` / `ip neigh` output into structured L2 entries
@@ -219,9 +160,11 @@ class SubnetScannerService {
   }
 
   static int? _extractPrefixLength(String targetSubnet) {
-    final trimmed = targetSubnet.trim();
-    if (!trimmed.contains('/')) return null;
-    final parts = trimmed.split('/');
+    final parsed = TargetRangeParser.parse(targetSubnet, maxHosts: 1);
+    if (parsed.segments.length != 1) return null;
+    final normalized = parsed.segments.first.normalized;
+    if (!normalized.contains('/')) return null;
+    final parts = normalized.split('/');
     if (parts.length != 2) return null;
     final prefix = int.tryParse(parts[1].trim());
     if (prefix == null || prefix < 1 || prefix > 32) return null;

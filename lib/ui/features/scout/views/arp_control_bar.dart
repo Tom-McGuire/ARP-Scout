@@ -1,12 +1,14 @@
 import 'package:material_ui/material_ui.dart';
 import '../../../theme/app_theme.dart';
 import 'package:flutter/services.dart';
+import 'package:network_suite_shared/network_suite_shared.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../domain/models/network_adapter_info.dart';
 import '../view_models/arp_scout_view_model.dart';
 import 'dialogs/device_library_dialog.dart';
+import 'dialogs/multi_range_target_dialog.dart';
 import 'dialogs/syslog_settings_dialog.dart';
 
 class ArpControlBar extends StatefulWidget {
@@ -240,99 +242,124 @@ class _ArpControlBarState extends State<ArpControlBar> {
                                     '172.16.0.0/24',
                                   }.toList();
 
-                                  return Container(
-                                    height: 32,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: AppTheme.surfaceHigh,
-                                      borderRadius: BorderRadius.circular(6),
-                                      border: Border.all(
-                                        color: AppTheme.borderStrong,
+                                  final currentParsed =
+                                      TargetRangeParser.parse(currentSubnet);
+                                  final dropdownTooltip =
+                                      currentParsed.isMultiRange
+                                      ? currentParsed.segments
+                                            .map(
+                                              (s) =>
+                                                  '${s.normalized} (${s.hostCount} ${s.hostCount == 1 ? 'host' : 'hosts'})',
+                                            )
+                                            .join('\n')
+                                      : currentSubnet;
+
+                                  return Tooltip(
+                                    message: dropdownTooltip,
+                                    child: Container(
+                                      height: 32,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
                                       ),
-                                    ),
-                                    child: DropdownButtonHideUnderline(
-                                      child: DropdownButton<String>(
-                                        value: currentSubnet,
-                                        isDense: true,
-                                        icon: Icon(
-                                          Icons.arrow_drop_down,
-                                          size: 18,
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.surfaceHigh,
+                                        borderRadius: BorderRadius.circular(6),
+                                        border: Border.all(
+                                          color: AppTheme.borderStrong,
                                         ),
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          color: AppTheme.textPrimary,
-                                        ),
-                                        dropdownColor: AppTheme.surfaceHigh,
-                                        onChanged: isScanning
-                                            ? null
-                                            : (val) {
-                                                if (val == '__custom__') {
-                                                  _showCustomSubnetDialog(
-                                                    context,
-                                                    vm,
-                                                  );
-                                                } else if (val != null) {
-                                                  vm.updateTargetSubnet(val);
-                                                }
-                                              },
-                                        items: [
-                                          ...availableSubnets.map((cidr) {
-                                            return DropdownMenuItem<String>(
-                                              value: cidr,
+                                      ),
+                                      child: DropdownButtonHideUnderline(
+                                        child: DropdownButton<String>(
+                                          value: currentSubnet,
+                                          isDense: true,
+                                          icon: Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 18,
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: AppTheme.textPrimary,
+                                          ),
+                                          dropdownColor: AppTheme.surfaceHigh,
+                                          onChanged: isScanning
+                                              ? null
+                                              : (val) {
+                                                  if (val == '__custom__') {
+                                                    _showCustomSubnetDialog(
+                                                      context,
+                                                      vm,
+                                                    );
+                                                  } else if (val != null) {
+                                                    vm.updateTargetSubnet(val);
+                                                  }
+                                                },
+                                          items: [
+                                            ...availableSubnets.map((cidr) {
+                                              final parsedItem =
+                                                  TargetRangeParser.parse(cidr);
+                                              final label =
+                                                  parsedItem.isMultiRange
+                                                  ? '${parsedItem.segments.length} ranges (${parsedItem.hosts.length} hosts)'
+                                                  : cidr;
+                                              return DropdownMenuItem<String>(
+                                                value: cidr,
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    Icon(
+                                                      parsedItem.isMultiRange
+                                                          ? Icons.layers_outlined
+                                                          : Icons.hub_outlined,
+                                                      size: 14,
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .primary,
+                                                    ),
+                                                    const SizedBox(width: 6),
+                                                    Text(
+                                                      label,
+                                                      style: TextStyle(
+                                                        fontFamily: 'monospace',
+                                                        fontSize: 12,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              );
+                                            }),
+                                            const DropdownMenuItem<String>(
+                                              value: '__custom__',
                                               child: Row(
                                                 mainAxisSize: MainAxisSize.min,
                                                 children: [
                                                   Icon(
-                                                    Icons.hub_outlined,
+                                                    Icons.playlist_add,
                                                     size: 14,
-                                                    color: Theme.of(context)
-                                                        .colorScheme
-                                                        .primary,
+                                                    color: Color(0xFF38BDF8),
                                                   ),
-                                                  const SizedBox(width: 6),
+                                                  SizedBox(width: 6),
                                                   Text(
-                                                    cidr,
+                                                    'Custom / Multi-Range...',
                                                     style: TextStyle(
-                                                      fontFamily: 'monospace',
                                                       fontSize: 12,
+                                                      color: Color(0xFF38BDF8),
                                                     ),
                                                   ),
                                                 ],
                                               ),
-                                            );
-                                          }),
-                                          const DropdownMenuItem<String>(
-                                            value: '__custom__',
-                                            child: Row(
-                                              mainAxisSize: MainAxisSize.min,
-                                              children: [
-                                                Icon(
-                                                  Icons.edit_outlined,
-                                                  size: 14,
-                                                  color: Color(0xFF38BDF8),
-                                                ),
-                                                SizedBox(width: 6),
-                                                Text(
-                                                  'Custom CIDR / Range...',
-                                                  style: TextStyle(
-                                                    fontSize: 12,
-                                                    color: Color(0xFF38BDF8),
-                                                  ),
-                                                ),
-                                              ],
                                             ),
-                                          ),
-                                        ],
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   );
                                 },
                               ),
                               IconButton(
-                                tooltip: 'Enter custom subnet or IP range',
-                                icon: Icon(Icons.edit_outlined, size: 14),
+                                key: const Key('multi_range_builder_button'),
+                                tooltip: 'Build Multi-Range Target',
+                                icon: Icon(Icons.playlist_add, size: 16),
                                 padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
                                   minWidth: 26,
@@ -1135,69 +1162,12 @@ class _ArpControlBarState extends State<ArpControlBar> {
     BuildContext context,
     ArpScoutViewModel vm,
   ) async {
-    final controller = TextEditingController(
-      text: vm.scanProgress.targetSubnet,
-    );
-    final result = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Row(
-          children: [
-            Icon(Icons.hub_outlined, size: 20, color: Color(0xFF007ACC)),
-            SizedBox(width: 8),
-            Text('Custom Subnet / Range'),
-          ],
-        ),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Enter an IPv4 CIDR subnet or start-end IP range to sweep:',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                style: TextStyle(fontSize: 13, fontFamily: 'monospace'),
-                decoration: const InputDecoration(
-                  hintText: 'e.g. 192.168.1.0/24 or 10.0.0.1-50',
-                  prefixIcon: Icon(Icons.lan_outlined, size: 16),
-                ),
-                onSubmitted: (val) => Navigator.of(ctx).pop(val.trim()),
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Supported formats:\n• CIDR: 192.168.1.0/24, 10.101.1.0/26\n• Range: 192.168.1.1-192.168.1.50 or 192.168.1.1-50\n• Single Host: 192.168.1.10',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: AppTheme.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('Apply Subnet'),
-          ),
-        ],
-      ),
-    );
+    final result = await MultiRangeTargetDialog.show(context, vm);
+    if (result == null || result.targetSpec.isEmpty) return;
 
-    controller.dispose();
-
-    if (result != null && result.isNotEmpty) {
-      vm.updateTargetSubnet(result);
+    vm.updateTargetSubnet(result.targetSpec);
+    if (result.sweepImmediately) {
+      vm.startSubnetScan(subnetOverride: result.targetSpec);
     }
   }
 }

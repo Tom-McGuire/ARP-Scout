@@ -116,5 +116,41 @@ Interface: 10.0.0.100 --- 0x5
       );
       expect(slash24Parsed.map((e) => e.ipAddress), equals(['10.0.1.10']));
     });
+
+    test('expandTargetSubnet supports multi-range targets via TargetRangeParser', () {
+      final hosts = SubnetScannerService.expandTargetSubnet(
+        '10.101.1.0/25 & 10.101.50.0/24 & 10.101.100/23',
+      );
+      // 126 + 254 + 510 = 890 unique hosts
+      expect(hosts.length, equals(890));
+      expect(hosts.first, equals('10.101.1.1'));
+      expect(hosts.last, equals('10.101.101.254'));
+
+      // Deduplicates overlapping segments
+      final deduped = SubnetScannerService.expandTargetSubnet(
+        '10.101.1.0/24, 10.101.1.1-50',
+      );
+      expect(deduped.length, equals(254));
+
+      // Enforces default 2048 cap and reports truncation
+      final parsedWide = SubnetScannerService.parseTargetRanges('10.101.0.0/16');
+      expect(parsedWide.hosts.length, equals(2048));
+      expect(parsedWide.wasTruncated, isTrue);
+      expect(parsedWide.totalUncappedCount, equals(65534));
+
+      // Validates multi-range specifications
+      expect(
+        SubnetScannerService.isValidTargetSpecification(
+          '10.101.1.0/25 & 10.101.50.0/24',
+        ),
+        isTrue,
+      );
+      expect(
+        SubnetScannerService.isValidTargetSpecification(
+          '10.101.1.0/25, not-an-ip',
+        ),
+        isFalse,
+      );
+    });
   });
 }
