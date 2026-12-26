@@ -94,6 +94,19 @@ jobs:
         working-directory: arp-scout
         run: |
           flutter build linux --release
+          cp assets/icons/app_icon.png build/linux/x64/release/bundle/arp_scout.png
+          cat <<'EOF' > build/linux/x64/release/bundle/io.github.tommcguire.arp_scout.desktop
+          [Desktop Entry]
+          Version=1.0
+          Type=Application
+          Name=ARP & Subnet Scout
+          Comment=ARP & Subnet Scout (L2/L3 Discovery)
+          Exec=arp_scout %U
+          Icon=arp_scout
+          Terminal=false
+          Categories=Network;Utility;
+          StartupWMClass=io.github.tommcguire.arp_scout
+          EOF
           tar -czvf "${{ github.event.repository.name }}_linux_x64.tar.gz" -C build/linux/x64/release/bundle .
 
       # Step 5c: Build & Package macOS (Universal Zip)

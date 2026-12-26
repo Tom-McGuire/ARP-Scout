@@ -103,7 +103,7 @@ class _ArpControlBarState extends State<ArpControlBar> {
                                 child: ClipRRect(
                                   borderRadius: BorderRadius.circular(6),
                                   child: Image.asset(
-                                    'assets/app_icon.png',
+                                    'assets/icons/app_icon.png',
                                     fit: BoxFit.cover,
                                   ),
                                 ),
