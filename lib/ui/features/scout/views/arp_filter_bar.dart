@@ -6,6 +6,7 @@ import '../../../../domain/models/arp_filter.dart';
 import '../../../../domain/models/arp_host_record.dart';
 import '../../../../domain/models/host_status.dart';
 import '../../../theme/app_theme.dart';
+import '../../../theme/host_status_ui.dart';
 import '../view_models/arp_scout_view_model.dart';
 import 'dialogs/device_library_dialog.dart';
 import 'dialogs/edit_device_dialog.dart';

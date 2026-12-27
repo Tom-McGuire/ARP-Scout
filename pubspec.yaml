@@ -2,7 +2,7 @@ name: arp_scout
 description: "ARP & Subnet Scout (L2/L3 Discovery) desktop application built with Flutter and SQLite."
 publish_to: 'none'
 
-version: 0.9.0+1
+version: 0.9.1+1
 
 environment:
   sdk: ^3.13.0
@@ -14,8 +14,10 @@ dependencies:
   network_suite_shared:
     git:
       url: https://github.com/Tom-McGuire/network-suite-shared.git
-      ref: v1.2.0
+      ref: v1.4.0
 
+  args: ^2.6.0
+  meta: ^1.16.0
   provider: ^6.1.6
   sqlite3: ^3.9.4
   path_provider: ^2.1.7

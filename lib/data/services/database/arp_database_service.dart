@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart';
 import '../../../domain/models/arp_filter.dart';
 import '../../../domain/models/arp_host_record.dart';
@@ -7,6 +10,42 @@ import '../oui/oui_lookup_service.dart';
 import '../scanner/mdns_enrichment_service.dart';
 
 class ArpDatabaseService {
+  static const String defaultDatabaseFileName = 'arp_scout.db';
+
+  /// Resolves the canonical persistent SQLite path for ARP Scout via
+  /// [SuitePaths] (`<rootDataDir>/apps/arp-scout/arp_scout.db`), honoring
+  /// `--data-dir` and `SCOUT_DATA_DIR` for E2E sandboxing.
+  static String resolveDatabasePath({String? dataDirOverride}) {
+    return p.join(
+      SuitePaths.appDataDir('arp-scout', dataDirOverride: dataDirOverride),
+      defaultDatabaseFileName,
+    );
+  }
+
+  /// Opens a persistent file-backed ARP Scout SQLite database routed through
+  /// [SuitePaths] (or an explicit [dbPath]).
+  factory ArpDatabaseService.openPersistent({
+    String? dbPath,
+    String? dataDirOverride,
+    int maxRows = 100000,
+  }) {
+    final targetPath =
+        dbPath ?? resolveDatabasePath(dataDirOverride: dataDirOverride);
+    if (targetPath == ':memory:') {
+      return ArpDatabaseService(maxRows: maxRows);
+    }
+    final dir = Directory(p.dirname(targetPath));
+    if (!dir.existsSync()) {
+      dir.createSync(recursive: true);
+    }
+    final db = sqlite3.open(targetPath);
+    try {
+      db.execute('PRAGMA journal_mode = WAL;');
+      db.execute('PRAGMA busy_timeout = 5000;');
+    } catch (_) {}
+    return ArpDatabaseService(db: db, maxRows: maxRows);
+  }
+
   ArpDatabaseService({
     Database? db,
     this.maxRows = 100000,

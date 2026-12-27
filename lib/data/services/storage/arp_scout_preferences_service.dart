@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import 'package:path/path.dart' as p;
 
 class ArpScoutPreferences {
@@ -98,8 +98,8 @@ class ArpScoutPreferences {
 class ArpScoutPreferencesService {
   static const String preferencesFileName = 'arp_scout_prefs.json';
 
-  static File getPreferencesFile() {
-    final dir = SharedDeviceDatabase.getDefaultDirectoryPath();
+  static File getPreferencesFile({String? dataDirOverride}) {
+    final dir = SuitePaths.rootDataDir(dataDirOverride: dataDirOverride);
     return File(p.join(dir, preferencesFileName));
   }
 

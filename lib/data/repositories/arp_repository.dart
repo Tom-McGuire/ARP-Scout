@@ -1,5 +1,4 @@
-import 'package:flutter/foundation.dart';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../domain/models/arp_filter.dart';
 import '../../domain/models/arp_host_record.dart';
 import '../../domain/models/host_status.dart';
@@ -16,11 +15,13 @@ class ArpRepository {
   ArpRepository({
     ArpDatabaseService? databaseService,
     SubnetScannerService? scannerService,
+    this.log,
   }) : _dbService = databaseService ?? ArpDatabaseService(),
        _scannerService = scannerService ?? SubnetScannerService();
 
   final ArpDatabaseService _dbService;
   final SubnetScannerService _scannerService;
+  final void Function(String message)? log;
 
   ArpDatabaseService get dbService => _dbService;
   SubnetScannerService get scannerService => _scannerService;
@@ -123,7 +124,7 @@ class ArpRepository {
           }
         }
       } catch (e) {
-        debugPrint('Shared device sync error: $e');
+        log?.call('Shared device sync error: $e');
       }
     }
 
@@ -161,7 +162,7 @@ class ArpRepository {
         }
       }
     } catch (e) {
-      debugPrint('Error updating device name in shared database: $e');
+      log?.call('Error updating device name in shared database: $e');
     }
 
     _dbService.updateCustomNameByMac(normalizedMac, trimmedName);
@@ -177,7 +178,7 @@ class ArpRepository {
         }
       }
     } catch (e) {
-      debugPrint('Error syncing shared device names: $e');
+      log?.call('Error syncing shared device names: $e');
     }
   }
 

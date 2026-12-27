@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 /// Reads the synchronized Network Suite theme mode (`'dark'` or `'light'`)

@@ -55,20 +55,25 @@ class WebPortProbeService {
     }
   }
 
-  /// Probes all [targetPorts] for a single [ip] using a bounded semaphore.
-  Future<List<OpenWebPort>> probeHost(String ip) async {
-    final results = await probeHosts([ip]);
+  /// Probes [ports] (defaults to [targetPorts]) for a single [ip] using a bounded semaphore.
+  Future<List<OpenWebPort>> probeHost(
+    String ip, {
+    List<OpenWebPort>? ports,
+  }) async {
+    final results = await probeHosts([ip], ports: ports);
     return results[ip] ?? const [];
   }
 
-  /// Probes all [targetPorts] across [ips], throttled to [maxConcurrency]
-  /// simultaneous socket attempts.
+  /// Probes [ports] (defaults to [targetPorts]) across [ips], throttled to
+  /// [maxConcurrency] simultaneous socket attempts.
   Future<Map<String, List<OpenWebPort>>> probeHosts(
-    Iterable<String> ips,
-  ) async {
+    Iterable<String> ips, {
+    List<OpenWebPort>? ports,
+  }) async {
     final uniqueIps = ips.where((ip) => ip.trim().isNotEmpty).toSet().toList();
     if (uniqueIps.isEmpty) return const {};
 
+    final probePorts = (ports != null && ports.isNotEmpty) ? ports : targetPorts;
     final semaphore = _AsyncSemaphore(maxConcurrency);
     final openByIp = <String, List<OpenWebPort>>{
       for (final ip in uniqueIps) ip: <OpenWebPort>[],
@@ -76,7 +81,7 @@ class WebPortProbeService {
 
     final futures = <Future<void>>[];
     for (final ip in uniqueIps) {
-      for (final candidate in targetPorts) {
+      for (final candidate in probePorts) {
         futures.add(() async {
           await semaphore.acquire();
           try {
@@ -94,10 +99,10 @@ class WebPortProbeService {
     await Future.wait(futures);
 
     final order = {
-      for (var i = 0; i < targetPorts.length; i++) targetPorts[i].port: i,
+      for (var i = 0; i < probePorts.length; i++) probePorts[i].port: i,
     };
-    for (final ports in openByIp.values) {
-      ports.sort((a, b) => (order[a.port] ?? 0).compareTo(order[b.port] ?? 0));
+    for (final found in openByIp.values) {
+      found.sort((a, b) => (order[a.port] ?? 0).compareTo(order[b.port] ?? 0));
     }
     return openByIp;
   }

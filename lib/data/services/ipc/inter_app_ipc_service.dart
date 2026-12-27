@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart';
 
 /// Service managing loopback socket IPC for inter-application communication
 /// with Net Route Scout (`net_route_scout`).
@@ -19,6 +18,7 @@ class InterAppIpcService {
   static Future<ServerSocket?> startListener({
     int port = arpScoutIpcPort,
     required void Function(Map<String, dynamic> payload) onCommand,
+    void Function(String message)? log,
   }) async {
     // Avoid double-binding if already active
     if (_serverSocket != null) {
@@ -45,11 +45,13 @@ class InterAppIpcService {
                       onCommand(decoded);
                     }
                   } catch (e) {
-                    debugPrint('InterAppIpcService: failed to decode JSON payload: $e');
+                    log?.call(
+                      'InterAppIpcService: failed to decode JSON payload: $e',
+                    );
                   }
                 },
                 onError: (err) {
-                  debugPrint('InterAppIpcService client error: $err');
+                  log?.call('InterAppIpcService client error: $err');
                 },
                 onDone: () {
                   client.destroy();
@@ -58,13 +60,13 @@ class InterAppIpcService {
               );
         },
         onError: (err) {
-          debugPrint('InterAppIpcService server error: $err');
+          log?.call('InterAppIpcService server error: $err');
         },
       );
 
       return server;
     } catch (e) {
-      debugPrint('InterAppIpcService: could not bind listener on port $port: $e');
+      log?.call('InterAppIpcService: could not bind listener on port $port: $e');
       return null;
     }
   }

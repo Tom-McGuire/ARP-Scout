@@ -1,4 +1,4 @@
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 
 class OuiLookupService {
   /// Looks up the hardware vendor for a given MAC address string

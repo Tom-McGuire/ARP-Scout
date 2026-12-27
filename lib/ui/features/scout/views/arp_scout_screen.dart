@@ -12,7 +12,12 @@ import 'arp_table_view.dart';
 import 'l2_role_pills.dart';
 
 class ArpScoutScreen extends StatefulWidget {
-  const ArpScoutScreen({super.key});
+  const ArpScoutScreen({
+    super.key,
+    this.onBeforeAppExit,
+  });
+
+  final Future<void> Function()? onBeforeAppExit;
 
   @override
   State<ArpScoutScreen> createState() => _ArpScoutScreenState();
@@ -84,6 +89,9 @@ class _ArpScoutScreenState extends State<ArpScoutScreen>
     final vm = Provider.of<ArpScoutViewModel>(context, listen: false);
     if (vm.isScanningOrWatching) {
       await vm.stopAllServices();
+    }
+    if (widget.onBeforeAppExit != null) {
+      await widget.onBeforeAppExit!();
     }
     return AppExitResponse.exit;
   }

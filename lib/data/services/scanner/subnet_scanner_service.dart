@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:network_suite_shared/network_suite_shared.dart';
+import 'package:network_suite_shared/network_suite_shared_core.dart';
 import '../../../domain/models/arp_host_record.dart';
 import '../../../domain/models/host_status.dart';
 import '../oui/oui_lookup_service.dart';
