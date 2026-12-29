@@ -1,125 +1,78 @@
-# ARP & Subnet Scout (L2/L3 Discovery & Conflict Detector)
+# ARP & Subnet Scout
 
 <p align="center">
-  <img src="assets/app_icon.png" width="128" height="128" alt="ARP Scout Icon" />
+  <img src="assets/icons/app_icon.png" width="128" height="128" alt="ARP & Subnet Scout Icon" />
 </p>
 
-A high-performance, dark-first desktop network diagnostic tool built with **Flutter Desktop** and an in-memory **SQLite (`sqlite3`)** state engine.
+When a workstation drops off the LAN, a printer intermittently refuses connections, or a freshly plugged-in controller takes down a VLAN, you need to **find duplicate IP conflict Windows**, macOS, and Linux issues before users start filing tickets. **ARP & Subnet Scout** lets network engineers, sysadmins, and ProAV technicians **detect rogue static IP ARP cache** collisions in real time and **scan subnet MAC vendors offline**—without installing drivers, packet capture libraries, or cloud agents.
 
-Designed for network engineers, sysadmins, and security analysts troubleshooting unmanaged or misconfigured switches, rogue static devices, and VLAN IP collisions in real time.
+<p align="center">
+  <img src="docs/images/arp-scout-conflict.png" alt="ARP & Subnet Scout showing a subnet sweep with an active IP CONFLICT warning banner, OUI vendor tags, and the 3-mode detail inspector" />
+</p>
+
+📖 **Full Documentation:** Read the illustrated [**User Manual (`USER_MANUAL.pdf`)**](USER_MANUAL.pdf) for step-by-step workflows, Watch Mode setup, Syslog alerting, and CLI automation.
+
+---
+
+## Download & Installation
+
+**Zero external runtime dependencies:** ARP & Subnet Scout uses your operating system's native ICMP ping and kernel ARP cache (`arp -a` / `ip neigh`) out of the box—no WinPcap/Npcap, Java, or Python required. *(Optional: if `tcpdump` or `tshark` is installed, ARP & Subnet Scout can also passively surface STP Root Bridge and IGMP Querier badges.)*
+
+### Option 1: Install via Scout Launcher (Recommended)
+[**Scout Launcher**](https://github.com/Tom-McGuire/Net-App-Launcher) is the unified hub for the Network Scout suite. It downloads, updates, and launches ARP & Subnet Scout alongside companion tools with shared device inventory and adapter selection:
+- ➡️ [**Download Scout Launcher Releases**](https://github.com/Tom-McGuire/Net-App-Launcher/releases)
+- 🔗 [**Scout Launcher Repository**](https://github.com/Tom-McGuire/Net-App-Launcher)
+
+### Option 2: Standalone Release Downloads
+Grab pre-built desktop archives (including the `arp_scout_cli` headless worker) for **Windows (x64)**, **macOS**, and **Linux (x64)**:
+- ➡️ [**Download ARP & Subnet Scout Releases**](https://github.com/Tom-McGuire/ARP-Scout/releases)
+
+> **Note on Windows / macOS Security Prompts**
+> These tools are free and independent projects and are not yet code-signed with expensive commercial certificates:
+> - **Windows**: If SmartScreen appears, click **"More info"** → **"Run anyway"**.
+> - **macOS**: Right-click the `.app` file, select **Open**, and confirm the prompt (or run `xattr -c arp_scout.app` in Terminal).
 
 ---
 
 ## Key Features
 
-- **Rapid L2/L3 Subnet Discovery**: Executes concurrent asynchronous ICMP echo sweeps across target CIDRs (e.g. `/24`, `/26`) and IP ranges (e.g. `192.168.1.1-50`) to populate kernel ARP caches, measure RTT latency, and fingerprint operating systems via TTL.
-- **Kernel ARP Cache Harvester**: Reads and parses OS L2 ARP tables (`arp -a` on Windows, `arp -an` / `ip neigh` on Linux and macOS) to instantly map IP-to-MAC associations.
-- **Real-Time IP Address Conflict Engine**: Automatically tracks MAC-to-IP mappings across consecutive sweeps. When two distinct physical MAC addresses claim the same IPv4 address, the application instantly flags an **`IP CONFLICT`**, merges all competing MACs, surfaces a high-visibility global warning banner, and provides one-click conflict isolation.
-- **Multi-Homed MAC Correlation**: Highlights physical hardware adapters and VIPs claiming multiple IP addresses across the subnet.
-- **Offline IEEE OUI Hardware Identification**: Comprehensive built-in database identifying enterprise vendors (Cisco, Arista, Juniper, Fortinet, Ubiquiti, MikroTik, Palo Alto, HPE/Aruba, VMware, Proxmox, Dell, Synology, Axis, Hikvision, Raspberry Pi, Espressif, etc.), VRRP/HSRP virtual router MACs, and Locally Administered / Randomized MACs (LAA).
-- **Format-Agnostic MAC & Numeric IPv4 Filtering**:
-  - Filter by MAC using any notation: `00:50:56`, `00-50-56`, `0050.56`, or raw hex.
-  - 32-bit numeric IPv4 indexing ensures natural mathematical sorting (`192.168.1.2` before `192.168.1.10`).
-- **5-Tier Desktop Architecture**:
-  1. **Top Control Bar**: Interface selector, subnet presets dropdown, Sweep Subnet, instant ARP cache read, continuous 15s Watch Mode, demo subnet loader, and conflict test injector.
-  2. **Alert Banners**: Live sweep progress indicators and IP Conflict triage alert.
-  3. **Filter Toolbar**: Unified search, dedicated monospace IP/MAC inputs, and live SQLite status count chips.
-  4. **High-Density Virtualized Table**: Resizable columns, conflict badges, and rich right-click context menus.
-  5. **3-Mode Detail Inspector**:
-     - *Summary & Conflict Breakdown*: Side-by-side diagnostic cards for competing MACs and hardware vendors.
-     - *ARP Frame Hex Inspector*: 16-byte-per-line canonical Hex + ASCII dump of synthetic Ethernet II + ARP reply frames.
-     - *CLI & Raw ARP*: Generated CLI execution string preview card with one-click copy.
-- **Import & Export**: Full CSV and JSON export, plus CSV import with conflict-preserving merge.
-- **Clean Process Lifecycle**: Hooks into `WidgetsBindingObserver.didRequestAppExit` to ensure zero orphaned ping or ARP subprocesses on window close.
+- **Real-Time Duplicate IP Conflict Engine**: Tracks IP-to-MAC mappings across consecutive sweeps. When two physical MAC addresses claim the same IPv4 address, ARP & Subnet Scout immediately flags an **`IP CONFLICT`**, merges competing MACs, raises a global warning banner, and lets you isolate conflicts in one click.
+- **Rapid L2/L3 Subnet Discovery**: Runs concurrent ICMP sweeps across CIDRs (`/24`, `/26`), hyphen ranges (`192.168.1.1-50`), or multi-range targets to populate the OS ARP cache, measure RTT latency, and fingerprint hosts via TTL.
+- **Offline IEEE OUI Hardware Identification**: Built-in offline OUI database identifies enterprise and ProAV hardware (Cisco, Arista, Juniper, Ubiquiti, Netgear, MikroTik, VMware, Proxmox, Dell, Synology, Raspberry Pi, Espressif, etc.), VRRP/HSRP virtual router MACs, and Locally Administered / Randomized MACs (LAA).
+- **Web UI Port Probing & mDNS Enrichment**: Automatically discovers open management ports (`80`, `443`, `8080–8085`) with one-click browser launch, plus passive `.local` hostname and ProAV service discovery (Dante, sACN, Art-Net, NDI, SSH).
+- **3-Mode Detail Inspector**:
+  - *Summary & Conflict Breakdown*: Side-by-side cards for competing MACs, vendors, L2 roles, and open web ports.
+  - *ARP Frame Hex Inspector*: 16-byte canonical Hex + ASCII dump of synthetic Ethernet II + ARP reply frames.
+  - *CLI & Raw ARP*: Ready-to-copy CLI commands and raw OS ARP cache output.
+- **Watch Mode & Syslog Alerts**: Continuous 15-second monitoring with automatic alerting to the shared Network Suite Syslog database (for Syslog Scout) or a remote RFC 5424 Syslog server.
+- **Headless CLI (`arp_scout_cli`)**: Scriptable `sweep`, `arp-cache`, `conflicts`, `probe-web`, and `export` commands with `--json` output and `--connect` live GUI control.
+- **CSV / JSON Import & Export**: Full export and conflict-preserving CSV import, plus dark and light themes synced across the Network Suite.
 
 ---
 
-## Architecture
-
-Follows the canonical architecture from `UI_AND_DESIGN_PRINCIPLES.md`:
-
-```
-lib/
-├── data/
-│   ├── models/
-│   ├── repositories/
-│   │   └── arp_repository.dart
-│   └── services/
-│       ├── database/
-│       │   └── arp_database_service.dart     # SQLite in-memory relational state & conflict detection
-│       ├── export/
-│       │   └── export_service.dart           # CSV & JSON export
-│       ├── generator/
-│       │   └── demo_arp_generator.dart       # Realistic 35-host enterprise demo topology
-│       ├── import/
-│       │   └── csv_import_service.dart       # CSV import & parsing
-│       ├── network/
-│       │   └── network_adapter_service.dart  # IPv4 network interface enumeration
-│       ├── oui/
-│       │   └── oui_lookup_service.dart       # IEEE OUI hardware vendor resolver
-│       └── scanner/
-│           └── subnet_scanner_service.dart   # Concurrent ICMP pings & ARP table parser
-├── domain/
-│   └── models/
-│       ├── arp_filter.dart
-│       ├── arp_host_record.dart
-│       ├── host_status.dart
-│       ├── network_adapter_info.dart
-│       └── scan_progress.dart
-└── ui/
-    ├── features/
-    │   └── scout/
-    │       ├── view_models/
-    │       │   └── arp_scout_view_model.dart
-    │       └── views/
-    │           ├── arp_control_bar.dart
-    │           ├── arp_detail_panel.dart
-    │           ├── arp_filter_bar.dart
-    │           ├── arp_scout_screen.dart
-    │           └── arp_table_view.dart
-    └── theme/
-        └── app_theme.dart                    # Material 3 Dark theme (#141414 / #1E1E1E / #007ACC)
-```
-
----
-
-## Building and Running
+## Building from Source
 
 ### Prerequisites
-- Flutter SDK (3.13+)
-- Windows 10/11, macOS, or Linux desktop environment
-- C++ build tools (Visual Studio 2022 on Windows)
+- Flutter SDK (3.24+ / Dart 3.5+)
+- Windows 10/11 (Visual Studio 2022 C++ tools), macOS (Xcode), or Linux (`clang`, `cmake`, `ninja-build`, `libgtk-3-dev`, `libsqlite3-dev`)
 
-### Run in Debug Mode
-```powershell
-flutter run -d windows
-```
+```bash
+# Install dependencies
+flutter pub get
 
-### Run Tests
-```powershell
+# Run in debug mode (windows | linux | macos)
+flutter run -d linux
+
+# Run static analysis and unit/widget tests
+flutter analyze
 flutter test
-```
 
-### Build Windows Release Executable
-```powershell
-flutter build windows
+# Build the headless CLI bundle
+dart build cli -t bin/arp_scout_cli.dart -o build/cli_bundle
 ```
-The compiled standalone binary is generated at:
-```
-build/windows/x64/runner/Release/arp_scout.exe
-```
-
----
-
-## Security & Code Signing Notes
-
-> **Note on Windows / macOS Security Prompts:**
-> These tools are free and independent projects and are not yet code-signed with expensive commercial certificates:
->
-> - **Windows**: If SmartScreen appears, click **"More info"** → **"Run anyway"**.
-> - **macOS**: Right-click the `.app` file, select **Open**, and confirm the prompt (or run `xattr -c <AppName>.app` in Terminal).
 
 ---
 
 ## License
+
 MIT License.

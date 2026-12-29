@@ -310,5 +310,43 @@ void main() {
       expect(parsed.noControlServer, isTrue);
       expect(parsed.dataDir, '/tmp/e2e_sandbox');
     });
+
+    test(
+      'sweep --save-shared-db closes SharedDeviceDatabase.instance on exit',
+      () async {
+        final tempDir = Directory.systemTemp.createTempSync('arp_cli_shared_');
+        addTearDown(() {
+          if (SharedDeviceDatabase.instance.isInitialized) {
+            SharedDeviceDatabase.instance.close();
+          }
+          SuitePaths.resetOverrides();
+          if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+        });
+        SuitePaths.setDataDirOverride(tempDir.path);
+
+        final out = StringBuffer();
+        final err = StringBuffer();
+        final runner = ArpScoutCliRunner(
+          outSink: out,
+          errSink: err,
+          hasTerminal: false,
+        );
+
+        final (code, env) = await _runJson(
+          runner,
+          ['sweep', '--subnet', '127.0.0.1/32', '--save-shared-db'],
+          out,
+        );
+        expect(code, SuiteExitCode.ok, reason: 'env=$env err=$err');
+        expect(env['ok'], isTrue);
+        expect(
+          SharedDeviceDatabase.instance.isInitialized,
+          isFalse,
+          reason:
+              'SharedDeviceDatabase.instance must be closed in finally so its '
+              '1s periodic timer does not keep the CLI process alive.',
+        );
+      },
+    );
   });
 }

@@ -18,7 +18,7 @@ import '../domain/models/open_web_port.dart';
 
 /// Pure-Dart CLI runner for `arp_scout_cli` (zero Flutter imports).
 class ArpScoutCliRunner extends SuiteCliRunner {
-  static const String cliVersion = '0.9.1+1';
+  static const String cliVersion = '0.9.2+1';
 
   ArpScoutCliRunner({
     SubnetScannerService? scannerService,
@@ -424,6 +424,9 @@ class _SweepCommand extends SuiteCliCommand {
       );
     } finally {
       db.close();
+      if (saveSharedDb && SharedDeviceDatabase.instance.isInitialized) {
+        SharedDeviceDatabase.instance.close();
+      }
     }
   }
 }
